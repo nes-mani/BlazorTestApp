@@ -1,0 +1,111 @@
+@page "/"
+@rendermode InteractiveServer
+@using MySqlConnector
+@inject IConfiguration Configuration
+
+<PageTitle>Blazor Railway Test</PageTitle>
+
+<h1>Blazor Server Railway Test</h1>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h5>SignalR Connection Status</h5>
+    </div>
+    <div class="card-body">
+        <p><strong>Status:</strong> <span class="badge @(isConnected ? "bg-success" : "bg-danger")">@(isConnected ? "Connected" : "Disconnected")</span></p>
+        <p><strong>Click Count:</strong> @clickCount</p>
+        <button class="btn btn-primary" @onclick="IncrementCount">Click Me (@clickCount)</button>
+        <p class="mt-2 text-muted">If the button works and count increases, SignalR is working!</p>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h5>Database Connection Test</h5>
+    </div>
+    <div class="card-body">
+        <button class="btn btn-info" @onclick="TestDatabaseConnection" disabled="@isTestingDb">
+            @(isTestingDb ? "Testing..." : "Test Database Connection")
+        </button>
+        
+        @if (!string.IsNullOrEmpty(dbStatus))
+        {
+            <div class="alert @(dbSuccess ? "alert-success" : "alert-danger") mt-3">
+                @dbStatus
+            </div>
+        }
+        
+        @if (!string.IsNullOrEmpty(dbResult))
+        {
+            <pre class="mt-3 p-3 bg-light">@dbResult</pre>
+        }
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h5>Server Info</h5>
+    </div>
+    <div class="card-body">
+        <p><strong>Server Time:</strong> @DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")</p>
+        <p><strong>Environment:</strong> @Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")</p>
+        <p><strong>Machine:</strong> @Environment.MachineName</p>
+    </div>
+</div>
+
+@code {
+    private int clickCount = 0;
+    private bool isConnected = true;
+    private bool isTestingDb = false;
+    private string dbStatus = "";
+    private string dbResult = "";
+    private bool dbSuccess = false;
+
+    private void IncrementCount()
+    {
+        clickCount++;
+    }
+
+    private async Task TestDatabaseConnection()
+    {
+        isTestingDb = true;
+        dbStatus = "";
+        dbResult = "";
+        StateHasChanged();
+
+        try
+        {
+            // Get connection string from environment or configuration
+            var connectionString = Environment.GetEnvironmentVariable("DATABASE_URL") 
+                ?? Configuration.GetConnectionString("DefaultConnection")
+                ?? "Server=gateway01.us-east-1.prod.aws.tidbcloud.com;Port=4000;Database=oms;User=2F3Yp1w1YJXS6Qy.root;Password=Nes@2025!;SslMode=VerifyFull";
+
+            using var connection = new MySqlConnection(connectionString);
+            await connection.OpenAsync();
+            
+            // Test query
+            using var command = new MySqlCommand("SELECT VERSION() as version, NOW() as server_time, DATABASE() as db_name", connection);
+            using var reader = await command.ExecuteReaderAsync();
+            
+            if (await reader.ReadAsync())
+            {
+                dbResult = $"MySQL Version: {reader["version"]}\n" +
+                          $"Server Time: {reader["server_time"]}\n" +
+                          $"Database: {reader["db_name"]}";
+                dbStatus = "Database connection successful!";
+                dbSuccess = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            dbStatus = $"Database connection failed: {ex.Message}";
+            dbResult = ex.ToString();
+            dbSuccess = false;
+        }
+        finally
+        {
+            isTestingDb = false;
+            StateHasChanged();
+        }
+    }
+}
